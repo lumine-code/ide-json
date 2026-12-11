@@ -1,13 +1,15 @@
-const { serverContext } = require("./helpers/server-context");
-const fs = require("fs");
-const { resolveServer: resolveServerWithContext, managedServer } = require("../lib/server");
+const { resolveAdapterServer, serverContext } = require("./helpers/server-context");
+const { stdioServer, managedServer } = require("../lib/server");
+const resolveServerWithContext = (context, configuredPath) => {
+  lumine.config.set(stdioServer.configuredPathKey, configuredPath);
+  return resolveAdapterServer({ stdioServer }, context);
+};
 const resolveServer = (configuredPath, managedServer = null) =>
   resolveServerWithContext(serverContext({ rootPath: __dirname, managedServer }), configuredPath);
 
-const main = require("../lib/main");
-
 const registerAdapter = () => {
   let adapter;
+  const main = lumine.packages.getActivePackage("ide-json").mainModule;
   const disposable = main.consumeIde({
     registerAdapter(registered) {
       adapter = registered;
@@ -20,6 +22,8 @@ const registerAdapter = () => {
 };
 
 describe("ide-json server resolution", () => {
+  afterEach(() => lumine.config.unset(stdioServer.configuredPathKey));
+
   it("prefers the configured path", async () => {
     const launch = await resolveServer(process.execPath);
     expect(launch.command).toBe(process.execPath);
@@ -29,18 +33,18 @@ describe("ide-json server resolution", () => {
   it("falls back to the bundled server module", async () => {
     const launch = await resolveServer("");
     expect(launch.command).toBe(process.execPath);
-    expect(fs.existsSync(launch.args[0])).toBe(true);
-    expect(launch.args[1]).toBe("--stdio");
+    const bundled = require.resolve("vscode-langservers-extracted/bin/vscode-json-language-server");
+    expect(launch.args).toEqual([bundled, "--stdio"]);
     expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
   });
 
   it("prefers a managed install over the bundled server", async () => {
     const managed = {
-      modulePath: require.resolve("vscode-langservers-extracted/bin/vscode-json-language-server"),
+      modulePath: require.resolve("./helpers/server-context"),
       version: "9.9.9",
     };
     const launch = await resolveServer("", managed);
-    expect(launch.args[0]).toBe(managed.modulePath);
+    expect(launch.args).toEqual([managed.modulePath, "--stdio"]);
     // Reported in the session details, so which copy is running is visible.
     expect(launch.version).toBe("9.9.9");
     expect((await resolveServer(process.execPath, managed)).command).toBe(process.execPath);
@@ -75,8 +79,8 @@ describe("ide-json adapter", () => {
     expect(adapter.languageIdForScope("source.json")).toBe("json");
     expect(adapter.languageIdForScope("source.json.jsonc")).toBe("jsonc");
     expect(adapter.settingsKeyPaths).toEqual(["ide-json"]);
-    expect(adapter.restartKeyPaths).toEqual(["ide-json.serverPath"]);
-    const launch = await adapter.resolveServer(serverContext({ rootPath: __dirname }));
+    expect(adapter.stdioServer.configuredPathKey).toBe("ide-json.serverPath");
+    const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: __dirname }));
     expect(launch.cwd).toBe(__dirname);
     expect(launch.transport).toBe("stdio");
   });
@@ -135,7 +139,7 @@ describe("ide-json adapter", () => {
   });
 
   it("keeps the client-only comment filter out of the restart contract", () => {
-    expect(adapter.restartKeyPaths).not.toContain("ide-json.json.allowComments");
+    expect(adapter.restartKeyPaths).toBeUndefined();
   });
 
   it("leaves schema validation available for grammar-scoped feature overrides", () => {
@@ -191,13 +195,14 @@ describe("ide-json feature contracts", () => {
 });
 
 describe("ide-json shared server resolution", () => {
+  afterEach(() => lumine.config.unset(stdioServer.configuredPathKey));
+
   it("uses the configured server without reading an invalid managed installation", async () => {
     const getManagedServer = jasmine
       .createSpy("getManagedServer")
       .and.throwError("The managed installation is corrupt.");
     const context = serverContext({ rootPath: __dirname, getManagedServer });
-    const { resolveServer: resolveWithContext } = require("../lib/server");
-    const launch = await resolveWithContext(context, process.execPath);
+    const launch = await resolveServerWithContext(context, process.execPath);
     expect(launch.command).toBe(process.execPath);
     expect(launch.version).toBeUndefined();
     expect(getManagedServer).not.toHaveBeenCalled();
@@ -208,16 +213,14 @@ describe("ide-json shared server resolution", () => {
       .createSpy("getManagedServer")
       .and.throwError("The managed installation is corrupt.");
     const context = serverContext({ rootPath: __dirname, getManagedServer });
-    const { resolveServer: resolveWithContext } = require("../lib/server");
-    await expectAsync(resolveWithContext(context, "")).toBeRejectedWithError(
+    await expectAsync(resolveServerWithContext(context, "")).toBeRejectedWithError(
       "The managed installation is corrupt.",
     );
     expect(getManagedServer).toHaveBeenCalledOnceWith();
   });
 
   it("preserves an unavailable selection as null", async () => {
-    const { resolveServer: resolveWithContext } = require("../lib/server");
     const resolver = { select: jasmine.createSpy("select").and.resolveTo(null) };
-    expect(await resolveWithContext({ rootPath: __dirname, resolver }, "")).toBeNull();
+    expect(await resolveServerWithContext({ rootPath: __dirname, resolver }, "")).toBeNull();
   });
 });

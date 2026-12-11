@@ -2,11 +2,12 @@ const path = require("path");
 
 // Specs use the current client generation without coupling adapter runtime
 // code to a sibling repository or a pinned package dependency.
+const serverResolverModule = () =>
+  require(path.join(lumine.packages.resolvePackagePath("ide"), "lib", "server-resolver"));
+
 const serverContext = (overrides = {}) => {
   const { managedServer = null, getManagedServer = () => managedServer, ...context } = overrides;
-  const { createServerResolver } = require(
-    path.join(lumine.packages.resolvePackagePath("ide"), "lib", "server-resolver"),
-  );
+  const { createServerResolver } = serverResolverModule();
   let read = false;
   let install;
   let error;
@@ -29,4 +30,7 @@ const serverContext = (overrides = {}) => {
   };
 };
 
-module.exports = { serverContext };
+const resolveAdapterServer = (adapter, context) =>
+  serverResolverModule().resolveAdapterServer(adapter, context);
+
+module.exports = { resolveAdapterServer, serverContext };
