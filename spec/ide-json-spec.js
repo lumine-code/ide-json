@@ -7,7 +7,7 @@ const resolveServerWithContext = (context, configuredPath) => {
 const resolveServer = (configuredPath, managedServer = null) =>
   resolveServerWithContext(serverContext({ rootPath: __dirname, managedServer }), configuredPath);
 
-const registerAdapter = () => {
+const registerAdapter = (overrides = {}) => {
   let adapter;
   const main = lumine.packages.getActivePackage("ide-json").mainModule;
   const disposable = main.consumeIde({
@@ -17,6 +17,7 @@ const registerAdapter = () => {
     },
     getSessions: () => [],
     restart: async () => {},
+    ...overrides,
   });
   return { adapter, disposable };
 };
@@ -71,6 +72,20 @@ describe("ide-json adapter", () => {
   afterEach(async () => {
     disposable.dispose();
     await lumine.packages.deactivatePackage("ide-json");
+  });
+
+  it("requires managed npm override support to register a managed server", () => {
+    expect(adapter.managedServer).toBeUndefined();
+    expect(adapter.stdioServer.bundledModule).toEqual(jasmine.any(Function));
+
+    const upgraded = registerAdapter({ supportsManagedNpmOverrides: true });
+    try {
+      expect(upgraded.adapter.managedServer.npmOverrides).toEqual(
+        require("../package.json").overrides,
+      );
+    } finally {
+      upgraded.disposable.dispose();
+    }
   });
 
   it("registers JSON and JSONC with their protocol language IDs", async () => {
