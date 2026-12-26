@@ -82,7 +82,7 @@ describe("ide-json adapter", () => {
 
   it("requires managed npm override support to register a managed server", () => {
     assert.equal(adapter.managedServer, undefined);
-    assert.ok(typeof adapter.stdioServer.bundledModule === "function");
+    assert.equal(typeof adapter.stdioServer.bundledModule, "function");
 
     const upgraded = registerAdapter({ supportsManagedNpmOverrides: true });
     try {
@@ -242,10 +242,7 @@ describe("ide-json shared server resolution", () => {
     await assert.rejects(resolveServerWithContext(context, ""), {
       message: "The managed installation is corrupt.",
     });
-    assert.deepEqual(
-      getManagedServer.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(getManagedServer), [[]]);
   });
 
   it("preserves an unavailable selection as null", async () => {
