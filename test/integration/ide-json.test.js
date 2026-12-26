@@ -1,11 +1,17 @@
-const { resolveAdapterServer, serverContext } = require("./helpers/server-context");
-const { stdioServer, managedServer } = require("../lib/server");
+const { describe, afterEach, it, beforeEach, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const specDirectory = require("node:path").resolve(__dirname, "../../spec");
+const { resolveAdapterServer, serverContext } = require("../../spec/helpers/server-context");
+const { stdioServer, managedServer } = require("../../lib/server");
 const resolveServerWithContext = (context, configuredPath) => {
   lumine.config.set(stdioServer.configuredPathKey, configuredPath);
   return resolveAdapterServer({ stdioServer }, context);
 };
 const resolveServer = (configuredPath, managedServer = null) =>
-  resolveServerWithContext(serverContext({ rootPath: __dirname, managedServer }), configuredPath);
+  resolveServerWithContext(
+    serverContext({ rootPath: specDirectory, managedServer }),
+    configuredPath,
+  );
 
 const registerAdapter = (overrides = {}) => {
   let adapter;
@@ -27,36 +33,36 @@ describe("ide-json server resolution", () => {
 
   it("prefers the configured path", async () => {
     const launch = await resolveServer(process.execPath);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.args).toEqual(["--stdio"]);
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, ["--stdio"]);
   });
 
   it("falls back to the bundled server module", async () => {
     const launch = await resolveServer("");
-    expect(launch.command).toBe(process.execPath);
+    assert.equal(launch.command, process.execPath);
     const bundled = require.resolve("vscode-langservers-extracted/bin/vscode-json-language-server");
-    expect(launch.args).toEqual([bundled, "--stdio"]);
-    expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
+    assert.deepEqual(launch.args, [bundled, "--stdio"]);
+    assert.equal(launch.env.ELECTRON_RUN_AS_NODE, "1");
   });
 
   it("prefers a managed install over the bundled server", async () => {
     const managed = {
-      modulePath: require.resolve("./helpers/server-context"),
+      modulePath: require.resolve("../../spec/helpers/server-context"),
       version: "9.9.9",
     };
     const launch = await resolveServer("", managed);
-    expect(launch.args).toEqual([managed.modulePath, "--stdio"]);
+    assert.deepEqual(launch.args, [managed.modulePath, "--stdio"]);
     // Reported in the session details, so which copy is running is visible.
-    expect(launch.version).toBe("9.9.9");
-    expect((await resolveServer(process.execPath, managed)).command).toBe(process.execPath);
+    assert.equal(launch.version, "9.9.9");
+    assert.equal((await resolveServer(process.execPath, managed)).command, process.execPath);
   });
 
   it("declares the bundled floor so uninstall falls back", () => {
     // The dependency is always present, so removing the managed copy returns to
     // a working server rather than to none.
-    expect(managedServer.source).toBe("npm");
-    expect(managedServer.bundled).toBe(true);
-    expect(managedServer.module).toContain("node_modules/");
+    assert.equal(managedServer.source, "npm");
+    assert.equal(managedServer.bundled, true);
+    assert.ok(managedServer.module.includes("node_modules/"));
   });
 });
 
@@ -75,13 +81,14 @@ describe("ide-json adapter", () => {
   });
 
   it("requires managed npm override support to register a managed server", () => {
-    expect(adapter.managedServer).toBeUndefined();
-    expect(adapter.stdioServer.bundledModule).toEqual(jasmine.any(Function));
+    assert.equal(adapter.managedServer, undefined);
+    assert.ok(typeof adapter.stdioServer.bundledModule === "function");
 
     const upgraded = registerAdapter({ supportsManagedNpmOverrides: true });
     try {
-      expect(upgraded.adapter.managedServer.npmOverrides).toEqual(
-        require("../package.json").overrides,
+      assert.deepEqual(
+        upgraded.adapter.managedServer.npmOverrides,
+        require("../../package.json").overrides,
       );
     } finally {
       upgraded.disposable.dispose();
@@ -89,25 +96,25 @@ describe("ide-json adapter", () => {
   });
 
   it("registers JSON and JSONC with their protocol language IDs", async () => {
-    expect(adapter.id).toBe("ide-json");
-    expect(adapter.grammarScopes).toEqual(["source.json", "source.json.jsonc"]);
-    expect(adapter.languageIdForScope("source.json")).toBe("json");
-    expect(adapter.languageIdForScope("source.json.jsonc")).toBe("jsonc");
-    expect(adapter.settingsKeyPaths).toEqual(["ide-json"]);
-    expect(adapter.stdioServer.configuredPathKey).toBe("ide-json.serverPath");
-    const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: __dirname }));
-    expect(launch.cwd).toBe(__dirname);
-    expect(launch.transport).toBe("stdio");
+    assert.equal(adapter.id, "ide-json");
+    assert.deepEqual(adapter.grammarScopes, ["source.json", "source.json.jsonc"]);
+    assert.equal(adapter.languageIdForScope("source.json"), "json");
+    assert.equal(adapter.languageIdForScope("source.json.jsonc"), "jsonc");
+    assert.deepEqual(adapter.settingsKeyPaths, ["ide-json"]);
+    assert.equal(adapter.stdioServer.configuredPathKey, "ide-json.serverPath");
+    const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: specDirectory }));
+    assert.equal(launch.cwd, specDirectory);
+    assert.equal(launch.transport, "stdio");
   });
 
   it("declares the schema protocols and static formatter capability", () => {
-    expect(adapter.getInitializationOptions()).toEqual({
+    assert.deepEqual(adapter.getInitializationOptions(), {
       provideFormatter: true,
       handledSchemaProtocols: ["file", "http", "https"],
     });
     lumine.config.set("ide-json.features.format", false);
-    expect(adapter.getInitializationOptions().provideFormatter).toBe(true);
-    expect(adapter.getSettings().json.format.enable).toBe(true);
+    assert.equal(adapter.getInitializationOptions().provideFormatter, true);
+    assert.equal(adapter.getSettings().json.format.enable, true);
   });
 
   it("transcribes schemas, result limits and HTTP settings", () => {
@@ -118,18 +125,18 @@ describe("ide-json adapter", () => {
     lumine.config.set("ide-json.http.proxy", "http://proxy.test");
     lumine.config.set("ide-json.http.proxyStrictSSL", false);
 
-    expect(adapter.getSettings().json).toEqual({
+    assert.deepEqual(adapter.getSettings().json, {
       validate: { enable: true },
       format: { enable: true },
       keepLines: { enable: true },
       schemas,
       resultLimit: 123,
     });
-    expect(adapter.getSettings().http).toEqual({
+    assert.deepEqual(adapter.getSettings().http, {
       proxy: "http://proxy.test",
       proxyStrictSSL: false,
     });
-    expect(adapter.getWorkspaceConfiguration).toBeUndefined();
+    assert.equal(adapter.getWorkspaceConfiguration, undefined);
   });
 
   it("drops only the comment report while comments are allowed", () => {
@@ -137,16 +144,16 @@ describe("ide-json adapter", () => {
     const comment = { message: "Comments are not permitted in JSON.", code: 521, severity: 1 };
     const schema = { message: "Value is not accepted.", code: 1, severity: 1 };
 
-    expect(lumine.config.get("ide-json.json.allowComments")).toBe(true);
+    assert.equal(lumine.config.get("ide-json.json.allowComments"), true);
     // The trailing comma keeps its error severity: the file is still JSON, and
     // only the one report the setting names is removed.
-    expect(adapter.transformDiagnostics([comment, trailingComma, schema])).toEqual([
+    assert.deepEqual(adapter.transformDiagnostics([comment, trailingComma, schema]), [
       trailingComma,
       schema,
     ]);
 
     lumine.config.set("ide-json.json.allowComments", false);
-    expect(adapter.transformDiagnostics([comment, trailingComma, schema])).toEqual([
+    assert.deepEqual(adapter.transformDiagnostics([comment, trailingComma, schema]), [
       comment,
       trailingComma,
       schema,
@@ -154,18 +161,18 @@ describe("ide-json adapter", () => {
   });
 
   it("keeps the client-only comment filter out of the restart contract", () => {
-    expect(adapter.restartKeyPaths).toBeUndefined();
+    assert.equal(adapter.restartKeyPaths, undefined);
   });
 
   it("leaves schema validation available for grammar-scoped feature overrides", () => {
-    expect(adapter.getSettings().json.validate.enable).toBe(true);
+    assert.equal(adapter.getSettings().json.validate.enable, true);
     lumine.config.set("ide-json.features.diagnostics", false);
-    expect(adapter.getSettings().json.validate.enable).toBe(true);
+    assert.equal(adapter.getSettings().json.validate.enable, true);
   });
 
   it("offers switches for exactly the capabilities consumed by the editor", () => {
-    const { configSchema } = require("../package.json");
-    expect(Object.keys(configSchema.features.properties)).toEqual([
+    const { configSchema } = require("../../package.json");
+    assert.deepEqual(Object.keys(configSchema.features.properties), [
       "diagnostics",
       "autocomplete",
       "hover",
@@ -176,17 +183,21 @@ describe("ide-json adapter", () => {
   });
 
   it("describes the result limit and search keywords accurately", () => {
-    const pkg = require("../package.json");
-    expect(pkg.configSchema.json.properties.resultLimit.description).toBe(
+    const pkg = require("../../package.json");
+    assert.equal(
+      pkg.configSchema.json.properties.resultLimit.description,
       "Maximum document symbols returned for one document.",
     );
-    expect(pkg.keywords.some((keyword) => pkg.name.includes(keyword))).toBe(false);
+    assert.equal(
+      pkg.keywords.some((keyword) => pkg.name.includes(keyword)),
+      false,
+    );
   });
 });
 
 describe("ide-json feature contracts", () => {
   const features = ["diagnostics", "autocomplete", "hover", "symbols", "format", "codeActions"];
-  const definitions = require("../package.json").configSchema.features.properties;
+  const definitions = require("../../package.json").configSchema.features.properties;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("ide-json");
@@ -199,12 +210,12 @@ describe("ide-json feature contracts", () => {
 
   for (const feature of features) {
     it(`exposes ${feature} as an independent enabled-by-default switch`, () => {
-      expect(definitions[feature].type).toBe("boolean");
-      expect(definitions[feature].default).toBe(true);
+      assert.equal(definitions[feature].type, "boolean");
+      assert.equal(definitions[feature].default, true);
       const keyPath = `ide-json.features.${feature}`;
-      expect(lumine.config.get(keyPath)).toBe(true);
+      assert.equal(lumine.config.get(keyPath), true);
       lumine.config.set(keyPath, false);
-      expect(lumine.config.get(keyPath)).toBe(false);
+      assert.equal(lumine.config.get(keyPath), false);
     });
   }
 });
@@ -213,29 +224,32 @@ describe("ide-json shared server resolution", () => {
   afterEach(() => lumine.config.unset(stdioServer.configuredPathKey));
 
   it("uses the configured server without reading an invalid managed installation", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
     const launch = await resolveServerWithContext(context, process.execPath);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.version).toBeUndefined();
-    expect(getManagedServer).not.toHaveBeenCalled();
+    assert.equal(launch.command, process.execPath);
+    assert.equal(launch.version, undefined);
+    assert.equal(getManagedServer.mock.callCount(), 0);
   });
 
   it("reports an invalid managed installation before considering the bundled server", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
-    await expectAsync(resolveServerWithContext(context, "")).toBeRejectedWithError(
-      "The managed installation is corrupt.",
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
+    await assert.rejects(resolveServerWithContext(context, ""), {
+      message: "The managed installation is corrupt.",
+    });
+    assert.deepEqual(
+      getManagedServer.mock.calls.map((call) => call.arguments),
+      [[]],
     );
-    expect(getManagedServer).toHaveBeenCalledOnceWith();
   });
 
   it("preserves an unavailable selection as null", async () => {
-    const resolver = { select: jasmine.createSpy("select").and.resolveTo(null) };
-    expect(await resolveServerWithContext({ rootPath: __dirname, resolver }, "")).toBeNull();
+    const resolver = { select: mock.fn(async () => null) };
+    assert.equal(await resolveServerWithContext({ rootPath: specDirectory, resolver }, ""), null);
   });
 });
